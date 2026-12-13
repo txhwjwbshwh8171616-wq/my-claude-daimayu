@@ -1,0 +1,193 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="黑客帝国（Matrix）风格的代码雨动画：绿色片假名、数字与英文字母从屏幕顶部垂直下落，形成经典的数字雨效果，全屏沉浸式运行。点击画面或按空格键可暂停与继续。也叫 Matrix rain、数字雨、代码雨。">
+<title>代码雨</title>
+<style>
+  /* 单主题设计：纯黑底 + 荧光绿，致敬经典终端与《黑客帝国》数字雨 */
+  :root {
+    --bg: #000000;
+    --green: #00ff41;
+    --green-bright: #d6ffd6;
+    --green-dim: rgba(0, 255, 65, 0.32);
+    --panel-bg: rgba(0, 0, 0, 0.55);
+    --panel-border: rgba(0, 255, 65, 0.25);
+    --muted: #7dcc8f;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--green);
+    font-family: "Courier New", ui-monospace, monospace;
+    overflow: hidden;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  #rain {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+  }
+  .control {
+    position: fixed;
+    right: max(16px, env(safe-area-inset-right, 0px));
+    bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    backdrop-filter: blur(6px);
+    z-index: 10;
+  }
+  .hint {
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    white-space: nowrap;
+    transition: opacity 1.2s ease;
+  }
+  .hint.hidden { opacity: 0; }
+  button {
+    appearance: none;
+    border: 1px solid var(--panel-border);
+    background: var(--green-dim);
+    color: var(--green-bright);
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 15px;
+    line-height: 1;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  button:hover { background: rgba(0, 255, 65, 0.25); border-color: var(--green); }
+  button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+</style>
+
+<canvas id="rain" aria-label="代码雨动画"></canvas>
+
+<div class="control">
+  <button id="toggle" type="button" aria-label="暂停">⏸</button>
+  <span class="hint">点击画面或按空格键暂停</span>
+</div>
+
+<script>
+  (function () {
+    const canvas = document.getElementById('rain');
+    const ctx = canvas.getContext('2d');
+    const toggle = document.getElementById('toggle');
+    const hint = document.querySelector('.hint');
+
+    // 片假名为主，混入平假名、数字与半角字母，模拟电影中的字符流
+    const KATAKANA = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン';
+    const HIRAGANA = 'あいうえおかきくけこさしすせそたちつてとなにぬねの';
+    const DIGITS = '0123456789';
+    const LATIN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const CHARS = Array.from(KATAKANA + KATAKANA + HIRAGANA + DIGITS + LATIN);
+
+    const GREEN = '#00ff41';
+    const BRIGHT = '#d6ffd6';
+
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let width = 0, height = 0, fontSize = 16;
+    let drops = [], speeds = [];
+    let running = true;
+    let raf = null;
+
+    function rand(n) { return Math.random() * n; }
+
+    function layout() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      fontSize = Math.max(14, Math.min(20, Math.floor(width / 60)));
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = width + 'px';
+      canvas.style.height = height + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const n = Math.max(1, Math.floor(width / fontSize));
+      drops = new Array(n);
+      speeds = new Array(n);
+      for (let i = 0; i < n; i++) {
+        drops[i] = rand(-height / fontSize);              // 从屏幕上方错落起始
+        speeds[i] = (0.25 + rand(0.75)) * (reduced ? 0.35 : 1);
+      }
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    function frame() {
+      // 半透明黑覆盖，形成下坠拖尾的衰减效果
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.font = fontSize + 'px "Courier New", "MS Gothic", monospace';
+      ctx.textBaseline = 'top';
+
+      for (let i = 0; i < drops.length; i++) {
+        const ch = CHARS[(Math.random() * CHARS.length) | 0];
+        const x = i * fontSize;
+        const y = drops[i] * fontSize;
+
+        const bright = Math.random() < 0.05;               // 少量亮白字符制造闪烁
+        if (bright) {
+          ctx.shadowColor = GREEN;
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = BRIGHT;
+        } else {
+          ctx.fillStyle = GREEN;
+        }
+        ctx.fillText(ch, x, y);
+        ctx.shadowBlur = 0;
+
+        drops[i] += speeds[i];
+        if (y > height + fontSize && Math.random() > 0.972) {
+          drops[i] = rand(-10);                            // 回收到屏幕上方
+        }
+      }
+      raf = requestAnimationFrame(frame);
+    }
+
+    function start() {
+      if (raf) cancelAnimationFrame(raf);
+      running = true;
+      toggle.textContent = '⏸';
+      toggle.setAttribute('aria-label', '暂停');
+      raf = requestAnimationFrame(frame);
+    }
+
+    function stop() {
+      running = false;
+      if (raf) cancelAnimationFrame(raf);
+      raf = null;
+      toggle.textContent = '▶';
+      toggle.setAttribute('aria-label', '继续');
+    }
+
+    function toggleRain() { running ? stop() : start(); }
+
+    toggle.addEventListener('click', function (e) { e.stopPropagation(); toggleRain(); });
+    canvas.addEventListener('click', toggleRain);
+    window.addEventListener('keydown', function (e) {
+      if (e.code === 'Space') { e.preventDefault(); toggleRain(); }
+    });
+    window.addEventListener('resize', layout);
+
+    setTimeout(function () { hint.classList.add('hidden'); }, 7000);
+
+    layout();
+    start();
+  })();
+</script>
